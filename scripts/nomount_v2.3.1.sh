@@ -10,18 +10,22 @@ FS_MAKEFILE="$FS_DIR/Makefile"
 FS_KCONFIG="$FS_DIR/Kconfig"
 DEFCONFIG="$COMMON_DIR/arch/arm64/configs/gki_defconfig"
 NOMOUNT_DIR="$COMMON_DIR/NoMount"
-NOMOUNT_TAG="v2.3.1"
-NOMOUNT_COMMIT="dcd77d03e9912f397a586d7da81694d1628f170e"
+NOMOUNT_REPO="https://github.com/maxsteeel/nomount.git"
+NOMOUNT_TAG="${NOMOUNT_TAG:-latest}"
 
 if [ -e "$FS_DIR/nomount" ] && [ -f "$FS_DIR/nomount/nomount.c" ]; then
   echo "NoMount $NOMOUNT_TAG already integrated"
   exit 0
 fi
 
+if [ "$NOMOUNT_TAG" = "latest" ]; then
+  NOMOUNT_TAG="$(git ls-remote --tags --refs "$NOMOUNT_REPO" 'refs/tags/v*' | sed 's#.*refs/tags/##' | sort -V | tail -n 1)"
+  [ -n "$NOMOUNT_TAG" ] || { echo "NoMount: no v* tag found" >&2; exit 1; }
+fi
 echo "==> Integrating NoMount $NOMOUNT_TAG (785)..."
 rm -rf "$NOMOUNT_DIR"
 for attempt in 1 2 3; do
-  if git -c http.version=HTTP/1.1 clone --depth 1 --branch "$NOMOUNT_TAG" https://github.com/maxsteeel/nomount.git "$NOMOUNT_DIR"; then
+  if git -c http.version=HTTP/1.1 clone --depth 1 --branch "$NOMOUNT_TAG" "$NOMOUNT_REPO" "$NOMOUNT_DIR"; then
     break
   fi
   rm -rf "$NOMOUNT_DIR"
@@ -30,10 +34,6 @@ for attempt in 1 2 3; do
 done
 
 ACTUAL=$(git -C "$NOMOUNT_DIR" rev-parse HEAD)
-if [ "$ACTUAL" != "$NOMOUNT_COMMIT" ]; then
-  echo "NoMount: unexpected commit $ACTUAL (wanted $NOMOUNT_COMMIT)" >&2
-  exit 1
-fi
 
 ln -sfn ../NoMount/kernel/src "$FS_DIR/nomount"
 if ! grep -q '^obj-$(CONFIG_NOMOUNT) += nomount/$' "$FS_MAKEFILE"; then
