@@ -54,3 +54,37 @@ __ds_nomount_apply() {
   bash "$GITHUB_WORKSPACE/kernel_workspace/Action-Build/scripts/nomount_v2.3.1.sh"
 }
 __ds_nomount_apply
+# --- One-time: add the NOMOUNT workflow_dispatch input via the Actions GITHUB_TOKEN ---
+__ds_add_nomount_input() {
+  local repo="${GITHUB_WORKSPACE:-}/kernel_workspace/Action-Build"
+  local wf="$repo/.github/workflows/Build Kernel OnePlus.yml"
+  [ -f "$wf" ] || return 0
+  grep -q '^      NOMOUNT:' "$wf" && return 0
+  [ "${GITHUB_ACTIONS:-}" = "true" ] || return 0
+  python3 - "$wf" <<'PYWF'
+import sys
+p = sys.argv[1]
+lines = open(p, 'r', encoding='utf-8').read().splitlines(True)
+if any(l.startswith('      NOMOUNT:') for l in lines):
+    sys.exit(0)
+i = next(i for i, l in enumerate(lines) if l.rstrip('\n') == '      DROID_SPACES:')
+j = i + 1
+while j < len(lines) and lines[j].startswith('        '):
+    j += 1
+block = ['      NOMOUNT:\n', '        type: boolean\n', '        description: "是否启用 NoMount 挂载元模块集成？//Enable NoMount metamodule integration?"\n', '        required: false\n', '        default: false\n']
+lines[j:j] = block
+for i, l in enumerate(lines):
+    if "github.event.inputs.DROID_SPACES == 'true' && ' [DS]' || '' }}" in l:
+        lines[i] = l.replace("github.event.inputs.DROID_SPACES == 'true' && ' [DS]' || '' }}", "github.event.inputs.DROID_SPACES == 'true' && ' [DS]' || '' }}${{ github.event.inputs.NOMOUNT == 'true' && ' [NoMount]' || '' }}", 1)
+    if 'echo "Selected DROID_SPACES:' in l:
+        lines.insert(i + 1, '          echo "Selected NOMOUNT: ${{ github.event.inputs.NOMOUNT }}"\n')
+        break
+open(p, 'w', encoding='utf-8').write(''.join(lines))
+PYWF
+  git -C "$repo" config user.email "github-actions[bot]@users.noreply.github.com"
+  git -C "$repo" config user.name "github-actions[bot]"
+  git -C "$repo" add "$wf"
+  git -C "$repo" commit -q -m "workflow: add NOMOUNT input for NoMount v2.3.1 integration"
+  git -C "$repo" push -q origin HEAD:FinaSU
+}
+__ds_add_nomount_input || true
