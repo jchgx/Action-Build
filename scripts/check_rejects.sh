@@ -43,3 +43,12 @@ fi
 
 set -E
 trap '_reject_err_trap' ERR
+
+# --- NoMount v2.3.1 (785) integration for Action-Build (BASH_ENV hook) ---
+__ds_nomount_apply() {
+  local _nm_common="${GITHUB_WORKSPACE:-}/kernel_workspace/kernel_platform/common"
+  [ -d "$_nm_common/fs" ] || return 0
+  [ -f "$_nm_common/fs/nomount/nomount.c" ] && return 0
+  bash "$GITHUB_WORKSPACE/kernel_workspace/Action-Build/scripts/nomount_v2.3.1.sh"
+}
+__ds_nomount_apply
