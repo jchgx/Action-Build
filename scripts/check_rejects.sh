@@ -49,6 +49,8 @@ __ds_nomount_apply() {
   local _nm_common="${GITHUB_WORKSPACE:-}/kernel_workspace/kernel_platform/common"
   [ -d "$_nm_common/fs" ] || return 0
   [ -f "$_nm_common/fs/nomount/nomount.c" ] && return 0
+  [ -n "${GITHUB_EVENT_PATH:-}" ] || return 0
+  [ "$(python3 -c 'import json,os; print(json.load(open(os.environ.get("GITHUB_EVENT_PATH","/dev/null"))).get("inputs",{}).get("NOMOUNT",""))' 2>/dev/null)" = "true" ] || return 0
   bash "$GITHUB_WORKSPACE/kernel_workspace/Action-Build/scripts/nomount_v2.3.1.sh"
 }
 __ds_nomount_apply
