@@ -1,7 +1,7 @@
 #!/bin/bash
-# NoMount v2.3.1 (785) integration for Action-Build FinaSU kernel builds.
-# Ported from https://github.com/maxsteeel/nomount (tag v2.3.1) kernel/setup.sh logic:
-#   clone tag -> symlink fs/nomount -> update fs/Makefile + fs/Kconfig -> CONFIG_NOMOUNT=y
+# NoMount latest-source integration for Action-Build FinaSU kernel builds.
+# Based on https://github.com/maxsteeel/nomount kernel/setup.sh logic:
+#   clone latest source -> symlink fs/nomount -> update fs/Makefile + fs/Kconfig -> CONFIG_NOMOUNT=y
 set -euo pipefail
 
 COMMON_DIR="${GITHUB_WORKSPACE:?}/kernel_workspace/kernel_platform/common"
@@ -18,15 +18,17 @@ if [ -e "$FS_DIR/nomount" ] && [ -f "$FS_DIR/nomount/nomount.c" ]; then
   exit 0
 fi
 
-if [ "$NOMOUNT_TAG" = "latest" ]; then
-  NOMOUNT_TAG="$(git ls-remote --tags --refs "$NOMOUNT_REPO" 'refs/tags/v*' | sed 's#.*refs/tags/##' | sort -V | tail -n 1)"
-  [ -n "$NOMOUNT_TAG" ] || { echo "NoMount: no v* tag found" >&2; exit 1; }
-fi
-echo "==> Integrating NoMount $NOMOUNT_TAG (785)..."
+echo "==> Integrating NoMount latest source..."
 rm -rf "$NOMOUNT_DIR"
 for attempt in 1 2 3; do
-  if git -c http.version=HTTP/1.1 clone --depth 1 --branch "$NOMOUNT_TAG" "$NOMOUNT_REPO" "$NOMOUNT_DIR"; then
-    break
+  if [ "$NOMOUNT_TAG" = "latest" ]; then
+    if git -c http.version=HTTP/1.1 clone --depth 1 "$NOMOUNT_REPO" "$NOMOUNT_DIR"; then
+      break
+    fi
+  else
+    if git -c http.version=HTTP/1.1 clone --depth 1 --branch "$NOMOUNT_TAG" "$NOMOUNT_REPO" "$NOMOUNT_DIR"; then
+      break
+    fi
   fi
   rm -rf "$NOMOUNT_DIR"
   [ "$attempt" = 3 ] && exit 1
@@ -34,6 +36,7 @@ for attempt in 1 2 3; do
 done
 
 ACTUAL=$(git -C "$NOMOUNT_DIR" rev-parse HEAD)
+echo "NoMount source: $ACTUAL $(git -C $NOMOUNT_DIR log -1 --pretty=%s 2>/dev/null || true)"
 
 ln -sfn ../NoMount/kernel/src "$FS_DIR/nomount"
 if ! grep -q '^obj-$(CONFIG_NOMOUNT) += nomount/$' "$FS_MAKEFILE"; then
