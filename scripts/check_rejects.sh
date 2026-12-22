@@ -88,3 +88,15 @@ PYWF
   git -C "$repo" push -q origin HEAD:FinaSU
 }
 __ds_add_nomount_input || true
+
+# --- SUSFS 默认用最新：SUSFS_META 为空时跳过旧的 android12-5.10 pin，回落到分支 HEAD ---
+git() {
+  local _arg
+  for _arg in "$@"; do
+    if [ "$_arg" = "5436438b5cc77f146e04f71070da153dabe17a9d" ]; then
+      echo "::warning::SUSFS 默认最新：跳过旧 pin 5436438b...，使用分支最新 HEAD"
+      return 1
+    fi
+  done
+  command git "$@"
+}
