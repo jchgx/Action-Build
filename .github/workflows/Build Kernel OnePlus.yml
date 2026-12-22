@@ -103,6 +103,14 @@ on:
         description: "管理器分支名(必填)/内置分支名(必填)/自定义版本标识(留空不修改)/回退分支提交哈希版本(留空不修改)//Manager Branch name (Required) / Builtin branch name (Required) / Custom version identifier (Leave blank to not modify) / Rollback branch commit hash version (Leave blank to not modify)"
         required: false
         default: "main/builtin/Numbersf/"
+      SUKISU_NOVA_MANAGER:
+        type: choice
+        description: "SukiSU-Nova 管理器来源（原项目官方CI / LingLuo17 v2.4.0-r17）//SukiSU-Nova manager source"
+        required: true
+        default: 官方CI
+        options:
+          - 官方CI
+          - LingLuo17-v2.4.0-r17
       LZ4_UPDATE:
         type: boolean
         description: "是否升级LZ4到上游最新？//Upgrade LZ4 to the latest upstream?"
@@ -698,6 +706,9 @@ jobs:
 
           # 解析字段：分支 / 自定义标识 / 手动 hash
           IFS='/' read -r KSU_MANAGER_BRANCH KSU_BUILTIN_BRANCH KSU_CUSTOM_TAG MANUAL_HASH <<< "$KSU_META"
+          if [ "${{ github.event.inputs.SUKISU_NOVA_MANAGER }}" = "LingLuo17-v2.4.0-r17" ]; then
+            KSU_BUILTIN_BRANCH="1c7a221d1b6fe8bc673376c7591b9b4cacf769e9"
+          fi
           echo "KSU_MANAGER_BRANCH=$KSU_MANAGER_BRANCH" >> $GITHUB_ENV
           echo "KSU_BUILTIN_BRANCH=$KSU_BUILTIN_BRANCH" >> $GITHUB_ENV
           [[ -n "$KSU_CUSTOM_TAG" ]] && echo "自定义版本标识: $KSU_CUSTOM_TAG" || echo "自定义版本标识: 未启用"
@@ -720,7 +731,11 @@ jobs:
             SHORT_HASH=${MANUAL_HASH:0:8}
           fi
 
-          KSU_VERSION_TAG=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/SukiSU-Nova/SukiSU-Nova/releases/latest | sed -E 's#.*/tag/v?##' | grep -E '^[0-9]+(\.[0-9]+)*$' || true); KSU_VERSION_TAG=$(printf '%s\n' "$KSU_VERSION_TAG" "3.0.0" | sort -V | tail -n1)
+          if [ "${{ github.event.inputs.SUKISU_NOVA_MANAGER }}" = "LingLuo17-v2.4.0-r17" ]; then
+            KSU_VERSION_TAG="3.0.1"
+          else
+            KSU_VERSION_TAG=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/SukiSU-Nova/SukiSU-Nova/releases/latest | sed -E 's#.*/tag/v?##' | grep -E '^[0-9]+(\.[0-9]+)*$' || true); KSU_VERSION_TAG=$(printf '%s\n' "$KSU_VERSION_TAG" "3.0.0" | sort -V | tail -n1)
+          fi
           echo "KSU_VERSION_TAG=$KSU_VERSION_TAG" >> $GITHUB_ENV
 
           GIT_HASH=$(git rev-parse --short HEAD)
@@ -760,7 +775,11 @@ jobs:
             sed -i "s|^KSU_VERSION_API := .*|KSU_VERSION_API := $ESC_KSU_VERSION_TAG|" kernel/kbuild-config/version.mk
           fi
 
-          KSU_VERSION=$(expr $(git rev-list --count "$KSU_MANAGER_BRANCH" 2>/dev/null || echo 13000) + 30996)
+          if [ "${{ github.event.inputs.SUKISU_NOVA_MANAGER }}" = "LingLuo17-v2.4.0-r17" ]; then
+            KSU_VERSION=35203
+          else
+            KSU_VERSION=$(expr $(git rev-list --count "$KSU_MANAGER_BRANCH" 2>/dev/null || echo 13000) + 30996)
+          fi
           echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
 
           echo "::group::最终 version.mk 中版本信息及部分调试结果预览"
@@ -1538,6 +1557,7 @@ jobs:
           cp ksu_module_susfs_1.5.2+_Release.zip ./AnyKernel3/
 
       - name: Download Latest SukiSU-Nova APK from CI
+        if: ${{ github.event.inputs.SUKISU_NOVA_MANAGER != 'LingLuo17-v2.4.0-r17' }}
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -1562,6 +1582,26 @@ jobs:
           echo "Downloading from: $artifact_url"
           curl -fL -H "Authorization: token $GITHUB_TOKEN" -o "${MANAGER_ARTIFACT}.zip" "$artifact_url"
           unzip -j "${MANAGER_ARTIFACT}.zip" "*.apk" -d ./AnyKernel3/
+
+      - name: Download SukiSU-Nova Manager from LingLuo17 Release
+        if: ${{ github.event.inputs.SUKISU_NOVA_MANAGER == 'LingLuo17-v2.4.0-r17' }}
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="v2.4.0-r17"
+          API="https://api.github.com/repos/LingLuo17/OnePlus_KernelSU_SUSFS/releases/tags/$TAG"
+          REL_JSON=$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$API")
+          APK_URL=$(printf '%s' "$REL_JSON" | jq -r '[.assets[] | select(.name | test("\\.apk$"; "i")) | select(.name | test("SukiSU[_-]Nova"; "i")) | select(.name | test("debug|spoofed|wear|armeabi|riscv|x86"; "i") | not)] | .[0].browser_download_url')
+          if [ -z "$APK_URL" ] || [ "$APK_URL" = "null" ]; then echo "No SukiSU-Nova manager APK in $TAG"; exit 1; fi
+          APK_NAME=$(basename "$APK_URL")
+          echo "Downloading LingLuo17 SukiSU-Nova manager: $APK_NAME"
+          curl -fL --retry 3 --max-time 300 -o "./AnyKernel3/$APK_NAME" "$APK_URL"
+          MANAGER_VERSION=$(printf '%s' "$APK_NAME" | sed -nE 's/.*_([0-9]+)(-[a-zA-Z0-9]+)*(-release)?\.apk$/\1/p')
+          if [ -z "$MANAGER_VERSION" ]; then echo "Cannot parse manager version from $APK_NAME"; exit 1; fi
+          echo "Manager version: $MANAGER_VERSION"
+          echo "KSUVER=$MANAGER_VERSION" >> "$GITHUB_ENV"
 
       - name: Set zip Suffix
         id: suffix
